@@ -1,11 +1,13 @@
-"""Simple stylometric feature extraction for baseline text experiments."""
+"""Stylometric feature extraction for baseline text classification experiments."""
 
+import re
 import string
 
 import pandas as pd
 
 
 PUNCTUATION_MARKS = set(string.punctuation)
+REPEATED_PUNCTUATION_PATTERN = re.compile(r"([{}])\1+".format(re.escape(string.punctuation)))
 
 
 def character_count(text: str) -> int:
@@ -41,10 +43,15 @@ def punctuation_ratio(text: str) -> float:
 def uppercase_ratio(text: str) -> float:
     """Calculate uppercase letters as a share of alphabetic characters."""
     letters = [character for character in text if character.isalpha()]
-    if not letters:                             
+    if not letters:
         return 0.0
     uppercase_letters = [character for character in letters if character.isupper()]
     return len(uppercase_letters) / len(letters)
+
+
+def repeated_punctuation_count(text: str) -> int:
+    """Count runs of repeated punctuation, such as '!!', '??', or '...'."""
+    return len(REPEATED_PUNCTUATION_PATTERN.findall(text))
 
 
 def lexical_diversity(text: str) -> float:
@@ -58,6 +65,9 @@ def lexical_diversity(text: str) -> float:
 
 def extract_features(text: str) -> dict[str, float]:
     """Extract a small set of numeric stylometric features from one text."""
+    if not isinstance(text, str):
+        text = ""
+
     return {
         "character_count": character_count(text),
         "word_count": word_count(text),
@@ -65,11 +75,16 @@ def extract_features(text: str) -> dict[str, float]:
         "punctuation_count": punctuation_count(text),
         "punctuation_ratio": punctuation_ratio(text),
         "uppercase_ratio": uppercase_ratio(text),
+        "repeated_punctuation_count": repeated_punctuation_count(text),
         "lexical_diversity": lexical_diversity(text),
     }
 
 
-def build_feature_table(texts: list[str]) -> pd.DataFrame:
+def extract_stylometric_features(texts: list[str]) -> pd.DataFrame:
     """Convert a list of texts into a numeric feature table."""
-    print(pd.DataFrame([extract_features(text) for text in texts]))
     return pd.DataFrame([extract_features(text) for text in texts])
+
+
+def build_feature_table(texts: list[str]) -> pd.DataFrame:
+    """Backward-compatible alias for the stylometric feature extractor."""
+    return extract_stylometric_features(texts)

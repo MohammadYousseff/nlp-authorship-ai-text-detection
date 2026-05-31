@@ -1,75 +1,131 @@
-"""Train and evaluate a tiny toy baseline for pipeline sanity checking."""
+"""Train a first HC3 baseline with stylometric features and logistic regression."""
 
+import json
+from pathlib import Path
+from numpy.typing import NDArray
+import pandas as pd
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import accuracy_score, confusion_matrix, f1_score, precision_score, recall_score
+from sklearn.metrics import (
+    accuracy_score,
+    confusion_matrix,
+    f1_score,
+    precision_score,
+    recall_score,
+    roc_auc_score,
+)
 from sklearn.model_selection import train_test_split
 
-from features import build_feature_table
+from features import extract_stylometric_features
 
 
-def build_toy_dataset() -> tuple[list[str], list[str]]:
-    """Create a tiny hardcoded dataset for checking that the pipeline works."""
-    human_texts = [
-        "I wrote this note after lunch because the meeting ran longer than expected.",
-        "Honestly, I am not sure the paragraph sounds finished yet.",
-        "My train was late again, so I drafted the email on my phone.",
-        "This example is short, a bit uneven, and probably too casual.",
-        "I checked the numbers twice, but something still feels off.",
-    ]
+DATA_PATH = Path("data/processed/hc3_binary.csv")
+RESULTS_PATH = Path("results/stylometric_logistic_regression_metrics.json")
+REQUIRED_COLUMNS = {"text", "label", "source"}
+LABEL_MAPPING = {"human": 0, "ai": 1}
 
-    ai_texts = [
-        "This response provides a clear and structured overview of the topic.",
-        "In conclusion, the proposed approach offers several important benefits.",
-        "The following analysis highlights key factors and practical considerations.",
-        "Overall, this method can improve efficiency, consistency, and scalability.",
-        "It is important to evaluate the results carefully before making decisions.",
 
-    ]
+def load_hc3_data(data_path: Path = DATA_PATH) -> pd.DataFrame:
+    """Load and clean the prepared HC3 CSV file."""
+    if not data_path.exists():
+        raise FileNotFoundError(
+            f"Could not find {data_path}. Run 'python src/prepare_data.py' first."
+        )
 
-    texts = human_texts + ai_texts
-    print(texts)
-    labels = ["human"] * len(human_texts) + ["ai"] * len(ai_texts)
-    print(labels)
-    return texts, labels
+    data = pd.read_csv(data_path)
+
+    missing_columns = REQUIRED_COLUMNS - set(data.columns)
+    if missing_columns:
+        raise ValueError(f"Missing required columns: {sorted(missing_columns)}")
+
+    # Keep only rows with usable text and known labels.
+    data = data.dropna(subset=["text", "label"]).copy()
+    data["text"] = data["text"].astype(str).str.strip()
+    data["label"] = data["label"].astype(str).str.strip().str.lower()
+    data = data[data["text"] != ""]
+    data = data[data["label"].isin(LABEL_MAPPING)]
+
+    if data.empty:
+        raise ValueError("No usable rows found after cleaning the dataset.")
+
+    return data.reset_index(drop=True)
+
+
+def evaluate_model(y_test: pd.Series, predictions: list[int], probabilities: list[float]) -> dict:
+    """Calculate standard binary classification metrics."""
+    matrix = confusion_matrix(y_test, predictions, labels=[0, 1])
+
+    return {
+        "accuracy": accuracy_score(y_test, predictions),
+        "precision": precision_score(y_test, predictions, zero_division=0),
+        "recall": recall_score(y_test, predictions, zero_division=0),
+        "f1": f1_score(y_test, predictions, zero_division=0),
+        "roc_auc": roc_auc_score(y_test, probabilities),
+        "confusion_matrix": matrix.tolist(),
+        "confusion_matrix_labels": ["human", "ai"],
+        "label_mapping": LABEL_MAPPING,
+    }
+
+
+def save_metrics(metrics: dict, results_path: Path = RESULTS_PATH) -> None:
+    """Save evaluation metrics as a JSON file."""
+    results_path.parent.mkdir(parents=True, exist_ok=True)  
+    with results_path.open("w", encoding="utf-8") as file:
+        json.dump(metrics, file, indent=2)
+
+
+def print_metrics(metrics: dict, data: pd.DataFrame, feature_count: int) -> None:
+    """Print a readable training summary and metric report."""
+    print("Stylometric Logistic Regression Baseline")
+    print("========================================")
+    print(f"Dataset rows after cleaning: {len(data)}")
+    print("Label counts:")
+    print(data["label"].value_counts().to_string())
+    print(f"Number of stylometric features: {feature_count}\n")
+
+    print("Evaluation metrics:")
+    print(f"Accuracy:  {metrics['accuracy']:.3f}")
+    print(f"Precision: {metrics['precision']:.3f}")
+    print(f"Recall:    {metrics['recall']:.3f}")
+    print(f"F1:        {metrics['f1']:.3f}")
+    print(f"ROC-AUC:   {metrics['roc_auc']:.3f}")
+
+    print("\nConfusion matrix")
+    print("Rows = true labels, columns = predicted labels")
+    print("Labels: ['human', 'ai']")
+    print(metrics["confusion_matrix"])
+    print(f"\nSaved metrics to: {RESULTS_PATH}")
 
 
 def main() -> None:
-    """Run the toy baseline pipeline from features to evaluation metrics."""
-    texts, labels = build_toy_dataset()
-    features = build_feature_table(texts)
+    """Run the HC3 stylometric logistic regression baseline."""
+    # Step 1: Load and clean the prepared HC3 dataset.
+    data = load_hc3_data()
 
+    # Step 2: Convert text into simple numeric stylometric features.
+    features = extract_stylometric_features(data["text"].tolist())
+    labels = data["label"].map(LABEL_MAPPING)
+
+    # Step 3: Split the data into train and test sets.
     x_train, x_test, y_train, y_test = train_test_split(
         features,
         labels,
-        test_size=0.3,
+        test_size=0.2,
         random_state=42,
         stratify=labels,
     )
 
+    # Step 4: Train a simple logistic regression classifier.
     model = LogisticRegression(max_iter=1000)
     model.fit(x_train, y_train)
 
+    # Step 5: Evaluate predictions on the held-out te st set.
     predictions = model.predict(x_test)
+    probabilities = model.predict_proba(x_test)[:, 1]
+    metrics = evaluate_model(y_test, predictions, probabilities)
 
-    print("Toy AI Text Detection Baseline")
-    print("==============================")
-    print("This toy dataset is only a pipeline sanity check.")
-    print("The metrics below are not meaningful evidence of real detector performance.\n")
-
-    print("Feature table preview:")
-    print(features, "\n")
-
-    print("Evaluation metrics:")
-    print(f"Accuracy:  {accuracy_score(y_test, predictions):.3f}")
-    print(
-        f"Precision: {precision_score(y_test, predictions, pos_label='ai'):.3f}")
-    print(
-        f"Recall:    {recall_score(y_test, predictions, pos_label='ai'):.3f}")
-    print(f"F1:        {f1_score(y_test, predictions, pos_label='ai'):.3f}")
-
-    print("\nConfusion matrix")
-    print("Labels: ['ai', 'human']")
-    print(confusion_matrix(y_test, predictions, labels=["ai", "human"]))
+    # Step 6: Print metrics and save them for later comparison.
+    print_metrics(metrics, data, feature_count=features.shape[1])
+    save_metrics(metrics)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+{
+  "accuracy": 0.931760987885527,
+  "precision": 0.8908483385929089,
+  "recall": 0.8925051143760461,
+  "f1": 0.8916759568933482,
+  "roc_auc": 0.9685318290399997,
+  "confusion_matrix": [
+    [
+      11122,
+      588
+    ],
+    [
+      578,
+      4799
+    ]
+  ],
+  "confusion_matrix_labels": [
+    "human",
+    "ai"
+  ],
+  "label_mapping": {
+    "human": 0,
+    "ai": 1
+  }
+}
