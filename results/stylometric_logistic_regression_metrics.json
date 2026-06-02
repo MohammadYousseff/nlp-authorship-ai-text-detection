@@ -1,17 +1,22 @@
 {
-  "accuracy": 0.931760987885527,
-  "precision": 0.8908483385929089,
-  "recall": 0.8925051143760461,
-  "f1": 0.8916759568933482,
-  "roc_auc": 0.9685318290399997,
+  "model_name": "logistic_regression",
+  "feature_set": "stylometric",
+  "scaling": "standard_scaler",
+  "test_size": 0.2,
+  "random_state": 42,
+  "accuracy": 0.9318195119096389,
+  "precision": 0.8904338153503893,
+  "recall": 0.8932490236191185,
+  "f1": 0.8918391978460681,
+  "roc_auc": 0.9685534125724791,
   "confusion_matrix": [
     [
-      11122,
-      588
+      11119,
+      591
     ],
     [
-      578,
-      4799
+      574,
+      4803
     ]
   ],
   "confusion_matrix_labels": [

@@ -2,8 +2,9 @@
 
 import json
 from pathlib import Path
-from numpy.typing import NDArray
+
 import pandas as pd
+from numpy.typing import NDArray
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
@@ -14,6 +15,8 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
 
 from features import extract_stylometric_features
 
@@ -22,6 +25,12 @@ DATA_PATH = Path("data/processed/hc3_binary.csv")
 RESULTS_PATH = Path("results/stylometric_logistic_regression_metrics.json")
 REQUIRED_COLUMNS = {"text", "label", "source"}
 LABEL_MAPPING = {"human": 0, "ai": 1}
+
+MODEL_NAME = "logistic_regression"
+FEATURE_SET = "stylometric"
+SCALING = "standard_scaler"
+TEST_SIZE = 0.2
+RANDOM_STATE = 42
 
 
 def load_hc3_data(data_path: Path = DATA_PATH) -> pd.DataFrame:
@@ -35,7 +44,8 @@ def load_hc3_data(data_path: Path = DATA_PATH) -> pd.DataFrame:
 
     missing_columns = REQUIRED_COLUMNS - set(data.columns)
     if missing_columns:
-        raise ValueError(f"Missing required columns: {sorted(missing_columns)}")
+        raise ValueError(
+            f"Missing required columns: {sorted(missing_columns)}")
 
     # Keep only rows with usable text and known labels.
     data = data.dropna(subset=["text", "label"]).copy()
@@ -50,11 +60,20 @@ def load_hc3_data(data_path: Path = DATA_PATH) -> pd.DataFrame:
     return data.reset_index(drop=True)
 
 
-def evaluate_model(y_test: pd.Series, predictions: list[int], probabilities: list[float]) -> dict:
+def evaluate_model(
+    y_test: pd.Series,
+    predictions: NDArray,
+    probabilities: NDArray,
+) -> dict:
     """Calculate standard binary classification metrics."""
     matrix = confusion_matrix(y_test, predictions, labels=[0, 1])
 
     return {
+        "model_name": MODEL_NAME,
+        "feature_set": FEATURE_SET,
+        "scaling": SCALING,
+        "test_size": TEST_SIZE,
+        "random_state": RANDOM_STATE,
         "accuracy": accuracy_score(y_test, predictions),
         "precision": precision_score(y_test, predictions, zero_division=0),
         "recall": recall_score(y_test, predictions, zero_division=0),
@@ -68,7 +87,7 @@ def evaluate_model(y_test: pd.Series, predictions: list[int], probabilities: lis
 
 def save_metrics(metrics: dict, results_path: Path = RESULTS_PATH) -> None:
     """Save evaluation metrics as a JSON file."""
-    results_path.parent.mkdir(parents=True, exist_ok=True)  
+    results_path.parent.mkdir(parents=True, exist_ok=True)
     with results_path.open("w", encoding="utf-8") as file:
         json.dump(metrics, file, indent=2)
 
@@ -80,7 +99,10 @@ def print_metrics(metrics: dict, data: pd.DataFrame, feature_count: int) -> None
     print(f"Dataset rows after cleaning: {len(data)}")
     print("Label counts:")
     print(data["label"].value_counts().to_string())
-    print(f"Number of stylometric features: {feature_count}\n")
+    print(f"Number of stylometric features: {feature_count}")
+    print(f"Model: {metrics['model_name']}")
+    print(f"Feature set: {metrics['feature_set']}")
+    print(f"Scaling: {metrics['scaling']}\n")
 
     print("Evaluation metrics:")
     print(f"Accuracy:  {metrics['accuracy']:.3f}")
@@ -109,16 +131,21 @@ def main() -> None:
     x_train, x_test, y_train, y_test = train_test_split(
         features,
         labels,
-        test_size=0.2,
-        random_state=42,
+        test_size=TEST_SIZE,
+        random_state=RANDOM_STATE,
         stratify=labels,
     )
 
-    # Step 4: Train a simple logistic regression classifier.
-    model = LogisticRegression(max_iter=1000)
+    # Step 4: Scale features and train a logistic regression classifier.
+    model = Pipeline(
+        [
+            ("scaler", StandardScaler()),
+            ("classifier", LogisticRegression(max_iter=1000)),
+        ]
+    )
     model.fit(x_train, y_train)
 
-    # Step 5: Evaluate predictions on the held-out te st set.
+    # Step 5: Evaluate predictions on the held-out test set.
     predictions = model.predict(x_test)
     probabilities = model.predict_proba(x_test)[:, 1]
     metrics = evaluate_model(y_test, predictions, probabilities)
